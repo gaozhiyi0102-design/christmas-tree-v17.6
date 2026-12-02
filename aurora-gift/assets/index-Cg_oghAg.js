@@ -282,13 +282,20 @@ function auroraCheckAlbum(album) {
   return {...album, hasAudio:!!album.audioData, removed:[]};
 }
 
+function auroraPhotoChecksum(part) {
+  let value = 0x811c9dc5;
+  for (let i = 0; i < part.length; i++) value = Math.imul(value ^ part.charCodeAt(i), 0x01000193);
+  return (value >>> 0).toString(36);
+}
+
 function auroraPackLink(album) {
   const header = {n:album.name, m:album.message, f:[]};
   const parts = [];
   for (const photo of album.photos) {
     const {mime, base64} = auroraPhotoData(photo.data);
-    header.f.push([photo.name, auroraImageMime.indexOf(mime)]);
-    parts.push(auroraUrl64(base64));
+    const part = auroraUrl64(base64);
+    header.f.push([photo.name, auroraImageMime.indexOf(mime), part.length, auroraPhotoChecksum(part)]);
+    parts.push(part);
   }
   const headerBytes = new TextEncoder().encode(JSON.stringify(header));
   const header64 = auroraUrl64(btoa(String.fromCharCode(...headerBytes)));
@@ -302,7 +309,8 @@ function auroraUnpackLink(hash) {
   const header = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(auroraBytes(header64)));
   if (!Array.isArray(header.f) || header.f.length !== parts.length) auroraFail('invalid');
   return auroraCheckAlbum({v:1, name:header.n, message:header.m, photos:parts.map((part, i) => {
-    const [name, mimeId] = header.f[i];
+    const [name, mimeId, length, checksum] = header.f[i];
+    if (part.length !== length || auroraPhotoChecksum(part) !== checksum) auroraFail('invalid');
     return {name, data:'data:' + auroraImageMime[mimeId] + ';base64,' + auroraBase64(part)};
   })});
 }
